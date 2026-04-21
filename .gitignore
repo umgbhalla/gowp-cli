@@ -40,3 +40,4 @@ npm-debug.log*
 Thumbs.db
 yarn-debug.log*
 yarn-error.log*
+.pi/
