@@ -1,0 +1,134 @@
+/**
+ * Cloudflare Workers configuration for the GWS MCP server.
+ *
+ * Reference: https://developers.cloudflare.com/workers/wrangler/configuration/
+ * Spec:      docs/spec/07-infrastructure.md
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gws-mcp",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+
+  // ─── Observability ────────────────────────────────────────────────────────
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1
+  },
+
+  // ─── Routes & custom domains ─────────────────────────────────────────────
+  // Uncomment and set for production:
+  // "routes": [
+  //   { "pattern": "mcp.gws-mcp.example.com", "custom_domain": true }
+  // ],
+
+  // ─── Non-secret environment vars ─────────────────────────────────────────
+  "vars": {
+    "ENVIRONMENT": "dev",
+    "MCP_ISSUER_URL": "http://localhost:8787",
+    "MCP_RESOURCE_URL": "http://localhost:8787/mcp",
+    "GOOGLE_OAUTH_REDIRECT_URI": "http://localhost:8787/auth/google/callback",
+    "AUTH_MODE": "shared_client",
+    "WORKOS_CLIENT_ID": "",
+    "LOG_LEVEL": "debug"
+  },
+
+  // ─── Durable Objects ─────────────────────────────────────────────────────
+  // SessionAgent: per-user authority for Google credentials + session state.
+  // Spec: 03-multi-account.md §4, 07-infrastructure.md §7.
+  "durable_objects": {
+    "bindings": [
+      { "name": "SESSION_AGENT", "class_name": "SessionAgent" }
+    ]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["SessionAgent"] }
+  ],
+
+  // ─── KV: discovery-doc cache + JWKS cache ────────────────────────────────
+  "kv_namespaces": [
+    {
+      "binding": "DISCOVERY_CACHE",
+      "id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY",
+      "preview_id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY"
+    },
+    {
+      "binding": "JWKS_CACHE",
+      "id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY",
+      "preview_id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY"
+    }
+  ],
+
+  // ─── D1: tenants, users, accounts, audit log ─────────────────────────────
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "gws_mcp",
+      "database_id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  // ─── R2: temporary file uploads/downloads (Drive exports, etc.) ──────────
+  "r2_buckets": [
+    {
+      "binding": "TEMP_FILES",
+      "bucket_name": "gws-mcp-temp",
+      "preview_bucket_name": "gws-mcp-temp-preview"
+    }
+  ],
+
+  // ─── Queues: audit log, outbound webhooks (future) ───────────────────────
+  // "queues": {
+  //   "producers": [{ "binding": "AUDIT_QUEUE", "queue": "gws-mcp-audit" }],
+  //   "consumers": [{ "queue": "gws-mcp-audit", "max_batch_size": 100, "dead_letter_queue": "gws-mcp-audit-dlq" }]
+  // },
+
+  // ─── Rate limiting ───────────────────────────────────────────────────────
+  "unsafe": {
+    "bindings": [
+      {
+        "name": "RATE_LIMITER",
+        "type": "ratelimit",
+        "namespace_id": "1001",
+        "simple": { "limit": 100, "period": 60 }
+      }
+    ]
+  },
+
+  // ─── Static assets (onboarding UI) ───────────────────────────────────────
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+
+  // ─── Secrets (set via `wrangler secret put <NAME>`) ──────────────────────
+  // Documented in .env.example — NOT declared here.
+
+  // ─── Environments ────────────────────────────────────────────────────────
+  "env": {
+    "staging": {
+      "vars": {
+        "ENVIRONMENT": "staging",
+        "MCP_ISSUER_URL": "https://mcp-staging.gws-mcp.example.com",
+        "MCP_RESOURCE_URL": "https://mcp-staging.gws-mcp.example.com/mcp",
+        "GOOGLE_OAUTH_REDIRECT_URI": "https://mcp-staging.gws-mcp.example.com/auth/google/callback",
+        "AUTH_MODE": "shared_client",
+        "LOG_LEVEL": "info"
+      }
+    },
+    "production": {
+      "vars": {
+        "ENVIRONMENT": "production",
+        "MCP_ISSUER_URL": "https://mcp.gws-mcp.example.com",
+        "MCP_RESOURCE_URL": "https://mcp.gws-mcp.example.com/mcp",
+        "GOOGLE_OAUTH_REDIRECT_URI": "https://mcp.gws-mcp.example.com/auth/google/callback",
+        "AUTH_MODE": "shared_client",
+        "LOG_LEVEL": "warn"
+      }
+    }
+  }
+}
