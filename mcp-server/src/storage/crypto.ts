@@ -1,10 +1,3 @@
-/**
- * AES-256-GCM envelope encryption for Google refresh tokens.
- * Key comes from env.CREDENTIAL_ENCRYPTION_KEY (32 bytes hex).
- * Spec: docs/spec/08-security.md §4.
- *
- * Owned by: auth worker.
- */
 import type { Env } from "../env";
 
 export interface Sealed {
@@ -12,37 +5,50 @@ export interface Sealed {
   iv: Uint8Array;
 }
 
-async function importKey(env: Env): Promise<CryptoKey> {
-  const hex = env.CREDENTIAL_ENCRYPTION_KEY;
+function decodeHex(hex: string): Uint8Array {
   if (!hex || hex.length !== 64) {
     throw new Error("CREDENTIAL_ENCRYPTION_KEY must be 32 bytes hex");
   }
   const raw = new Uint8Array(32);
-  for (let i = 0; i < 32; i++) raw[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
-  return crypto.subtle.importKey("raw", raw, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  for (let i = 0; i < 32; i++) raw[i] = Number.parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+  return raw;
+}
+
+async function importKey(env: Env): Promise<CryptoKey> {
+  return crypto.subtle.importKey(
+    "raw",
+    decodeHex(env.CREDENTIAL_ENCRYPTION_KEY) as unknown as BufferSource,
+    { name: "AES-GCM" },
+    false,
+    ["encrypt", "decrypt"],
+  );
 }
 
 export async function seal(env: Env, plaintext: string, aad?: string): Promise<Sealed> {
   const key = await importKey(env);
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv, ...(aad ? { additionalData: new TextEncoder().encode(aad) } : {}) },
+  const ciphertext = await crypto.subtle.encrypt(
+    {
+      name: "AES-GCM",
+      iv: iv as unknown as BufferSource,
+      ...(aad ? { additionalData: new TextEncoder().encode(aad) as unknown as BufferSource } : {}),
+    },
     key,
     new TextEncoder().encode(plaintext),
   );
-  return { ciphertext: new Uint8Array(ct), iv };
+  return { ciphertext: new Uint8Array(ciphertext), iv };
 }
 
 export async function open(env: Env, sealed: Sealed, aad?: string): Promise<string> {
   const key = await importKey(env);
-  const pt = await crypto.subtle.decrypt(
+  const plaintext = await crypto.subtle.decrypt(
     {
       name: "AES-GCM",
-      iv: sealed.iv,
-      ...(aad ? { additionalData: new TextEncoder().encode(aad) } : {}),
+      iv: sealed.iv as unknown as BufferSource,
+      ...(aad ? { additionalData: new TextEncoder().encode(aad) as unknown as BufferSource } : {}),
     },
     key,
     sealed.ciphertext,
   );
-  return new TextDecoder().decode(pt);
+  return new TextDecoder().decode(plaintext);
 }

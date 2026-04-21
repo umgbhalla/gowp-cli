@@ -1,0 +1,54 @@
+name: mcp-server
+
+on:
+  push:
+    paths:
+      - "mcp-server/**"
+      - ".github/workflows/mcp-server.yml"
+  pull_request:
+    paths:
+      - "mcp-server/**"
+      - ".github/workflows/mcp-server.yml"
+
+jobs:
+  mcp-server:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp-server
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [typecheck, test, biome, dry-run]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            mcp-server/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - name: Run ${{ matrix.check }}
+        env:
+          CLOUDFLARE_ACCOUNT_ID: 00000000000000000000000000000000
+          CLOUDFLARE_API_TOKEN: fake-token
+        run: |
+          case "${{ matrix.check }}" in
+            typecheck)
+              pnpm exec tsc --noEmit
+              ;;
+            test)
+              pnpm test
+              ;;
+            biome)
+              pnpm exec biome check .
+              ;;
+            dry-run)
+              pnpm exec wrangler deploy --dry-run --env staging
+              ;;
+          esac

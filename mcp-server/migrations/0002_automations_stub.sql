@@ -1,0 +1,3 @@
+-- Reserved for future automation tables.
+-- Kept as a deterministic stub so follow-up workers can extend it without
+-- renumbering local migrations.

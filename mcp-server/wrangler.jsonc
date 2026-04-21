@@ -9,9 +9,7 @@
   "name": "gws-mcp",
   "main": "src/index.ts",
   "compatibility_date": "2026-04-01",
-  "compatibility_flags": [
-    "nodejs_compat"
-  ],
+  "compatibility_flags": ["nodejs_compat"],
 
   // ─── Observability ────────────────────────────────────────────────────────
   "observability": {
@@ -33,32 +31,29 @@
     "GOOGLE_OAUTH_REDIRECT_URI": "http://localhost:8787/auth/google/callback",
     "AUTH_MODE": "shared_client",
     "WORKOS_CLIENT_ID": "",
-    "LOG_LEVEL": "debug"
+    "LOG_LEVEL": "debug",
+    "SENTRY_DSN": ""
   },
 
   // ─── Durable Objects ─────────────────────────────────────────────────────
   // SessionAgent: per-user authority for Google credentials + session state.
   // Spec: 03-multi-account.md §4, 07-infrastructure.md §7.
   "durable_objects": {
-    "bindings": [
-      { "name": "SESSION_AGENT", "class_name": "SessionAgent" }
-    ]
+    "bindings": [{ "name": "SESSION_AGENT", "class_name": "SessionAgent" }]
   },
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["SessionAgent"] }
-  ],
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SessionAgent"] }],
 
   // ─── KV: discovery-doc cache + JWKS cache ────────────────────────────────
   "kv_namespaces": [
     {
       "binding": "DISCOVERY_CACHE",
-      "id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY",
-      "preview_id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY"
+      "id": "00000000000000000000000000000000",
+      "preview_id": "00000000000000000000000000000000"
     },
     {
       "binding": "JWKS_CACHE",
-      "id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY",
-      "preview_id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY"
+      "id": "00000000000000000000000000000000",
+      "preview_id": "00000000000000000000000000000000"
     }
   ],
 
@@ -67,7 +62,7 @@
     {
       "binding": "DB",
       "database_name": "gws_mcp",
-      "database_id": "LOCAL_PLACEHOLDER_REPLACE_BEFORE_DEPLOY",
+      "database_id": "00000000000000000000000000000000",
       "migrations_dir": "migrations"
     }
   ],

@@ -20,3 +20,10 @@ export interface McpToolDefinition<Input extends z.ZodTypeAny, Output> {
   inputSchema: Input;
   handler: (input: z.infer<Input>, ctx: ToolContext) => Promise<Output>;
 }
+
+export class McpToolError extends Error {
+  constructor(message: string, public readonly status?: number, public readonly details?: unknown) {
+    super(message);
+    this.name = "McpToolError";
+  }
+}

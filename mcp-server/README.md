@@ -15,32 +15,37 @@ git submodule update --init --recursive
 cd mcp-server
 pnpm install
 
-# 2. Local secrets.
-cp .env.example .dev.vars
-# Fill in GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, CREDENTIAL_ENCRYPTION_KEY,
-# WORKOS_API_KEY, WORKOS_COOKIE_PASSWORD.
-# Generate the encryption key: openssl rand -hex 32
-
-# 3. Initialize local D1.
-pnpm wrangler d1 create gws_mcp --local
-pnpm db:migrate:local
-
-# 4. Run.
-pnpm dev          # http://localhost:8787
+# 2. Bootstrap local secrets + local D1.
+./scripts/bootstrap-local.sh && pnpm dev
 ```
+
+`.dev.vars.example` contains prompt-free fake local values. `bootstrap-local.sh`
+copies it to `.dev.vars` when missing, replaces the placeholder
+`CREDENTIAL_ENCRYPTION_KEY`, creates the local D1 database if needed, and
+applies migrations.
+
+Wrangler uses deterministic placeholder resource IDs locally. Replace every
+`00000000000000000000000000000000` in [`wrangler.jsonc`](./wrangler.jsonc)
+with real Cloudflare resource IDs before `wrangler deploy`.
 
 ### Smoke checks
 
 ```bash
-# Plumbing.
-curl http://localhost:8787/healthz
-curl http://localhost:8787/version
-curl http://localhost:8787/.well-known/oauth-protected-resource
+# GET /healthz → 200 {"status":"ok",...}
+curl -i http://localhost:8787/healthz
 
-# MCP auth rejection (no bearer).
-curl -i -X POST http://localhost:8787/mcp -d '{}'
+# GET /version → 200 {"version":"0.1.0-alpha.0",...}
+curl -i http://localhost:8787/version
 
-# MCP dev bearer (only when ENVIRONMENT=dev).
+# GET /.well-known/oauth-protected-resource → 200 protected resource metadata
+curl -i http://localhost:8787/.well-known/oauth-protected-resource
+
+# POST /mcp without bearer → 401 + WWW-Authenticate
+curl -i -X POST http://localhost:8787/mcp \
+  -H "Content-Type: application/json" \
+  -d '{}'
+
+# POST /mcp with dev bearer in ENVIRONMENT=dev → 200 JSON-RPC success envelope
 curl -i -X POST http://localhost:8787/mcp \
   -H "Authorization: Bearer dev:USR01:TNT01:alice@example.com" \
   -H "Content-Type: application/json" \
