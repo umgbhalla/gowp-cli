@@ -1,0 +1,9 @@
+[submodule "vendor/rust-sdk"]
+	path = vendor/rust-sdk
+	url = https://github.com/modelcontextprotocol/rust-sdk.git
+[submodule "vendor/typescript-sdk"]
+	path = vendor/typescript-sdk
+	url = https://github.com/modelcontextprotocol/typescript-sdk.git
+[submodule "vendor/mcp-spec"]
+	path = vendor/mcp-spec
+	url = https://github.com/modelcontextprotocol/modelcontextprotocol.git

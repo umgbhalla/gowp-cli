@@ -31,7 +31,6 @@ coverage/
 demo.mp4
 docs/plans/
 download.html
-.vendor/
 download.txt
 files.jsonl
 lcov.info
