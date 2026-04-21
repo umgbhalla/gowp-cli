@@ -142,6 +142,38 @@ This document specifies the complete infrastructure configuration: Wrangler bind
   ],
 
   // ─── Analytics Engine ─────────────────────────────────────────
+  // ─── R2 Buckets ────────────────────────────────────
+  // Temp staging for uploads/downloads that exceed in-memory limits.
+  // Lifecycle rule: auto-delete objects with `staging/` prefix after 1 hour.
+  // Presigned upload/download URLs MUST carry TTL ≤ 1 hour.
+  "r2_buckets": [
+    {
+      "binding": "TEMP_FILES",
+      "bucket_name": "gws-mcp-temp-files"
+    }
+  ],
+
+  // ─── Queues ────────────────────────────────────────
+  // Async audit-log pipeline: producer binding in the main worker;
+  // consumer drains batches into D1. DLQ captures poison messages.
+  "queues": {
+    "producers": [
+      {
+        "binding": "AUDIT_QUEUE",
+        "queue": "gws-mcp-audit"
+      }
+    ],
+    "consumers": [
+      {
+        "queue": "gws-mcp-audit",
+        "max_batch_size": 100,
+        "max_batch_timeout": 5,
+        "max_retries": 5,
+        "dead_letter_queue": "gws-mcp-audit-dlq"
+      }
+    ]
+  },
+
   "analytics_engine_datasets": [
     {
       "binding": "ANALYTICS",
@@ -220,7 +252,10 @@ This document specifies the complete infrastructure configuration: Wrangler bind
 | `DISCOVERY_KV` | KV | Cached Google Discovery documents | 1 |
 | `USER_CREDENTIALS_KV` | KV | Encrypted Google OAuth credentials per user | 1 |
 | `DB` | D1 | Relational data: users, accounts, audit, automations | 1 |
-| `LOADER` | Worker Loader | Dynamic Worker spawning | 2 |
+| `TEMP_FILES` | R2 | Temp upload/download staging (≤1 h TTL) | 1 |
+| `AUDIT_QUEUE` | Queue (producer) | Async audit-log pipeline to D1 | 1 |
+| `gws-mcp-audit-dlq` | Queue (DLQ) | Poison-message capture for audit queue | 1 |
+| `LOADER` | Worker Loader | Dynamic Worker spawning (Paid plan) | 2 |
 | `RL_MCP_GLOBAL` | Rate Limit | Per-user global MCP request limit | 1 |
 | `RL_CODE_EXEC` | Rate Limit | Per-user code execution limit | 2 |
 | `RL_AUTH_FLOW` | Rate Limit | Per-user OAuth flow initiation limit | 1 |
@@ -1235,12 +1270,19 @@ Each environment has **completely separate** bindings:
 
 ## 12. Secrets Management
 
+> **Ownership model.** Production uses `auth_mode=shared_client` by default
+> (see `03-multi-account.md §2.3`). The `GOOGLE_CLIENT_ID` /
+> `GOOGLE_CLIENT_SECRET` secrets below are operator-managed; **end users never
+> provide GCP credentials**. BYO-client deployments populate a separate
+> `BYO_GOOGLE_CLIENT_ID` / `BYO_GOOGLE_CLIENT_SECRET` per-tenant secret pair
+> through the admin console.
+
 ### 12.1 Required Secrets
 
 | Secret | Purpose | Rotation Frequency |
 |--------|---------|-------------------|
-| `GOOGLE_CLIENT_ID` | Google OAuth app client ID | Rarely (on app re-creation) |
-| `GOOGLE_CLIENT_SECRET` | Google OAuth app client secret | On suspected compromise |
+| `GOOGLE_CLIENT_ID` | Google OAuth app client ID (shared-client mode) | Rarely (on app re-creation) |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth app client secret (shared-client mode) | On suspected compromise |
 | `WORKOS_API_KEY` | WorkOS API key for user management | Annually or on compromise |
 | `WORKOS_CLIENT_SECRET` | WorkOS OAuth client secret | Annually or on compromise |
 | `CREDENTIAL_ENCRYPTION_KEY` | Master key for HKDF-derived encryption of Google credentials | On compromise (requires full re-encryption) |
@@ -1289,7 +1331,11 @@ This is the most sensitive rotation because all stored Google credentials are en
 ```
 
 **For Google OAuth secrets:**
-Rotation requires creating a new OAuth client in GCP Console, updating the secrets, and re-authenticating affected users. Existing refresh tokens continue to work until Google invalidates them.
+Rotation requires creating a new OAuth client in GCP Console, updating the
+secrets, and re-authenticating affected users. Existing refresh tokens
+continue to work until Google invalidates them. This is an **internal
+operator procedure**; end users are never required to perform any Google
+Cloud Console action (see `00-overview.md` NG-6).
 
 ---
 

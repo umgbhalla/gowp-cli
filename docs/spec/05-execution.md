@@ -455,7 +455,7 @@ Every request MUST include:
 | `Authorization` | `Bearer {access_token}` | From resolved account (see `03-multi-account.md` §5) |
 | `Content-Type` | `application/json` | When body is present (non-upload) |
 | `Content-Length` | `0` | For POST/PUT/PATCH with no body and no upload |
-| `x-goog-user-project` | `{project_id}` | If a quota project is configured (see `02-auth.md`) |
+| `x-goog-user-project` | `{project_id}` | Only emitted when `quota_mode=tenant_project`. Default `quota_mode=shared_project` omits this header. See §14. |
 
 ### 7.3 Request Body
 
@@ -512,6 +512,28 @@ For large file uploads in the MCP context (where the MCP client cannot stream fi
 3. The server streams from R2 to Google's upload endpoint.
 
 This is specified in `06-dynamic-workers.md` Section 4. Phase 1 supports only metadata-based file creation (no media bytes via MCP transport).
+
+### 7.6 Quota attribution (`quota_mode`)
+
+Google API calls can optionally attribute quota and billing to a caller-owned
+project via the `x-goog-user-project` header. The server supports two modes,
+selected per deployment (and overridable per tenant by operator policy):
+
+| Mode (value)        | `x-goog-user-project` emitted? | Quota attribution                                    | When to use                                                |
+|---------------------|--------------------------------|------------------------------------------------------|------------------------------------------------------------|
+| `shared_project` (default) | No                      | Hosted deployment's GCP project(s) carry quota.      | Default hosted `gws-mcp` service. Zero-gcloud for users.   |
+| `tenant_project`    | Yes (tenant-configured project) | Tenant's own GCP project carries quota.             | Enterprise / BYO-client tenants needing quota isolation.   |
+
+**Requirements:**
+
+- In `shared_project` mode the server MUST NOT emit `x-goog-user-project`.
+- In `tenant_project` mode the server MUST validate the configured project ID
+  using `validateResourceName()` (see `08-security §5.3`) before every request.
+- The mode defaults to `shared_project`; switching to `tenant_project` is an
+  operator / admin-console action, never a runtime tool-call parameter.
+- This contract works with `auth_mode` (see `03-multi-account.md §2.3`): a
+  BYO-client (`auth_mode=byo_client`) deployment SHOULD typically also run
+  `quota_mode=tenant_project`.
 
 ---
 
@@ -715,7 +737,7 @@ Google APIs return errors in a standard format:
 | 400 | `invalidArgument` | `true` | `InvalidParams` | Original Google message |
 | 401 | `authError` | `true` | `InvalidRequest` | "Authentication failed. Token may be expired. Try reconnecting the Google account." |
 | 403 | `forbidden` | `true` | `InvalidRequest` | Original Google message |
-| 403 | `accessNotConfigured` | `true` | `InvalidRequest` | "API not enabled. Enable it at: {enable_url}" (see Section 10.3) |
+| 403 | `accessNotConfigured` | `true` | `InvalidRequest` | "This API is temporarily unavailable. A support incident has been logged (id: {incident_id})." (see Section 10.3) |
 | 403 | `rateLimitExceeded` | `true` | `InvalidRequest` | "Google API rate limit exceeded. Try again in a moment." |
 | 403 | `userRateLimitExceeded` | `true` | `InvalidRequest` | "Per-user rate limit exceeded. Try again in a moment." |
 | 404 | `notFound` | `true` | `InvalidParams` | Original Google message |
@@ -726,15 +748,23 @@ Google APIs return errors in a standard format:
 
 ### 10.3 API Not Enabled Error
 
-When Google returns `reason: "accessNotConfigured"`, the error message often contains a URL to enable the API in the GCP console. The server MUST:
+When Google returns `reason: "accessNotConfigured"`, this indicates an
+operator configuration issue with the hosted deployment — **not** a user setup
+step. End users MUST NOT be instructed to enable APIs in the Google Cloud
+Console. The server MUST:
 
-1. Extract the enable URL from the message using pattern matching:
+1. Generate an opaque `incident_id` (e.g., ULID) and return a user-safe
+   message: `"This API is temporarily unavailable. A support incident has
+   been logged (id: {incident_id})."`
+2. Extract the underlying enable URL from the Google message **only for
+   operator telemetry** using pattern matching, and log it server-side with
+   the `incident_id`:
    - Look for `"visiting "` followed by an `http` URL.
    - Trim trailing punctuation (`.`, `,`, `)`, etc.).
-2. Include the URL in the MCP error response.
+3. Never surface the enable URL to the MCP client.
 
 ```
-function extractEnableUrl(message: string): string | null:
+function extractEnableUrlForLogging(message: string): string | null:
   idx = message.indexOf("visiting ")
   if idx == -1: return null
 
@@ -747,6 +777,9 @@ function extractEnableUrl(message: string): string | null:
     return url
   return null
 ```
+
+This preserves operator visibility while enforcing the zero-gcloud end-user
+contract (see `00-overview.md` G-10 / NG-6).
 
 ### 10.4 Auth Error Handling
 
@@ -1000,4 +1033,4 @@ Error responses MUST be logged at `WARN` level (client errors) or `ERROR` level 
 
 4. **Batch requests**: Google's batch API (`POST /batch`) allows multiple API calls in a single HTTP request. Should the server support batch execution for efficiency?
 
-5. **Model Armor integration**: The gws CLI supports Model Armor sanitization of responses. Should this be a server-side feature (increased latency) or delegated to the MCP client?
+5. **Model Armor integration**: Model Armor sanitization of responses can be enforced server-side (increased latency, policy centralized) or delegated to the MCP client. Decide between these two; the spec already allows server-side enforcement via `SANITIZE_TEMPLATE` / `SANITIZE_MODE` in `08-security §5.5`.

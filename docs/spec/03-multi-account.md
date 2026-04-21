@@ -46,6 +46,33 @@ The design supports:
 - This spec does NOT cover organization-wide admin management of user accounts (future extension).
 - This spec does NOT support Google service accounts per user (initial version is user OAuth only).
 
+### 2.3 Deployment auth modes (`auth_mode`)
+
+The server supports two deployment-level auth modes. End users never observe
+this setting; it controls **who owns the Google OAuth client** that backs
+account linking.
+
+| Mode (value)              | Google OAuth client owner                 | GCP setup required by user? | Role                                                        |
+|---------------------------|-------------------------------------------|------------------------------|-------------------------------------------------------------|
+| `shared_client` (default) | Hosted `gws-mcp` deployment (operator)    | **No**                       | Default production mode. Satisfies G-10 (zero-gcloud).      |
+| `byo_client`              | Tenant (self-hosted / enterprise)         | Yes (one-time, by operator)  | Enterprise opt-in for tenants that must own their OAuth app. |
+
+**Requirements:**
+
+- The server MUST boot with `auth_mode=shared_client` unless the operator
+  explicitly configures `byo_client` as a global or per-tenant override.
+- In `shared_client` mode the `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`
+  secrets (see `07-infrastructure.md §Secrets`) are deployment-owned; end
+  users MUST NOT be asked to provide them.
+- In `byo_client` mode the tenant's client ID/secret are provisioned by the
+  operator through the admin console. End users are still never exposed to
+  GCP Console steps.
+- Service-account / domain-wide-delegation (`service_account_dwd`) is
+  out of scope for v1 and is tracked as a future enterprise mode in
+  `00-overview.md` NG-2.
+
+This contract pairs with `quota_mode` (see `05-execution.md §7.6`).
+
 ---
 
 ## 3. Domain Model
@@ -916,29 +943,29 @@ field provides the valid options.
 Google access tokens expire after approximately 1 hour. The RS MUST refresh
 them transparently before making API calls.
 
+Concurrency model: the `SessionAgent` Durable Object is the single writer for
+a given `(user_id, email)` credential. Token refresh runs inside a DO method,
+which is serialized by the Workers runtime — no sleep-spin, no KV advisory
+lock, no distributed mutex is required.
+
 ```
+// Runs inside SessionAgent DO; calls to this method are serialized per user
+// by the Workers runtime (single-threaded actor).
 function get_google_access_token(user_id, email) -> string:
-  // 1. Load and decrypt credential
+  // 1. Load and decrypt credential (from DO SQLite)
   cred = decrypt_credential(user_id, email)
   if cred is None:
     return Error("credential_not_found")
-  
+
   // 2. Check if cached access token is still valid
   if cred.access_token is not None
      AND cred.access_token_expires_at > now() + 300:  // 5-min buffer
     return cred.access_token
-  
-  // 3. Acquire refresh lock (prevent concurrent refresh)
-  lock_key = "token-refresh-lock:{user_id}:{email}"
-  acquired = KV.put(lock_key, "1", { expirationTtl: 30, ifNotExists: true })
-  
-  if not acquired:
-    // Another request is refreshing — wait briefly and re-read
-    sleep(2000)
-    cred = decrypt_credential(user_id, email)
-    if cred.access_token_expires_at > now() + 60:
-      return cred.access_token
-    // Lock expired or refresh failed — proceed anyway
+
+  // 3. No lock needed: the DO method is already serialized for this user.
+  //    Concurrent callers queue on the DO input gate; the first caller
+  //    refreshes, subsequent callers re-read the now-fresh credential in
+  //    step 1 above.
   
   try:
     // 4. Exchange refresh token for new access token
@@ -967,9 +994,12 @@ function get_google_access_token(user_id, email) -> string:
       cred.refresh_token = response.body.refresh_token
       audit_log("refresh_token_rotated", { user_id, email })
     
-    // 5d. Re-encrypt and store
+    // 5d. Re-encrypt and store (DO SQLite is source of truth; KV is a cache
+    // only — invalidate or rewrite the KV cache entry atomically)
     encrypted = encrypt(user_id, cred)
-    KV.put("cred:{user_id}:{email}", encrypted)
+    DO_SQL.exec("UPDATE credentials SET blob = ? WHERE user_id = ? AND email = ?",
+                encrypted, user_id, email)
+    KV.delete("cred-cache:{user_id}:{email}")  // invalidate cache
     
     return cred.access_token
   
@@ -1184,5 +1214,5 @@ See spec/07-infrastructure.md for observability architecture.
 | Google Incremental Authorization              | https://developers.google.com/identity/protocols/oauth2/web-server#incrementalAuth |
 | Web Crypto API: HKDF                          | https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/deriveKey          |
 | Web Crypto API: AES-GCM                       | https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/encrypt            |
-| gws CLI auth.rs                               | crates/google-workspace-cli/src/auth.rs                                          |
-| gws CLI credential_store.rs                   | crates/google-workspace-cli/src/credential_store.rs                              |
+| Compatibility fixture: `oauth-flow-v1.json`   | OAuth flow state machine + golden token-refresh vectors                          |
+| Compatibility fixture: `credential-encryption-v1.json` | AES-256-GCM credential envelope + HKDF derivation vectors               |

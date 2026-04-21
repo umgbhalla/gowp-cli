@@ -19,8 +19,9 @@
 
 Google Workspace exposes over 200 API methods across 18+ services. Each service
 publishes a machine-readable **Discovery Document** describing every resource,
-method, parameter, and schema. The existing `gws` CLI exploits this to generate
-its command surface at runtime — no code generation, no per-API crates.
+method, parameter, and schema. Existing internal implementations already use
+this pattern to generate API surfaces at runtime — no code generation, no
+per-API crates.
 
 AI agents (Claude, Cursor, GPT, Codex) increasingly need programmatic access to
 Google Workspace data. The Model Context Protocol (MCP) is the emerging standard
@@ -51,18 +52,20 @@ for Google Workspace.
 | G-6  | Provide a Dynamic Worker execution environment for AI-generated code that interacts with Google APIs through capability-scoped stubs (Phase 2). |
 | G-7  | Support user-defined saved automations with per-user isolated storage (Phase 3). |
 | G-8  | Maintain conformance with the MCP specification (protocol version `2025-11-25` or later). |
-| G-9  | Reuse validation, URL construction, and schema patterns from the existing `gws` Rust CLI as reference implementations. |
+| G-9  | Define validation, URL construction, and schema patterns normatively in this spec tree; existing compatibility fixtures serve as reference implementations. |
+| G-10 | Operate in **zero-gcloud** mode by default: end users never create GCP projects, enable APIs, or configure OAuth clients. A single hosted OAuth client (`auth_mode=shared_client`) backs the default flow; BYO-client mode is an explicit enterprise opt-in. |
+| G-11 | Provide a first-class **hosted web onboarding + admin console** (sign-in, Google account linking, host setup, audit, recovery). Self-serve host wiring MUST complete in ≤4 minutes for an individual user. |
 
 ### 1.3 Non-Goals
 
 | ID    | Non-Goal                                                                      |
 |-------|-------------------------------------------------------------------------------|
-| NG-1  | Replacing the `gws` CLI. The CLI continues to serve local, single-user use cases. |
-| NG-2  | Implementing Google Admin SDK features that require domain-wide delegation (Workspace admin tooling is out of scope for v1). |
+| NG-1  | Replacing local tooling. Any local tools are optional and out of scope for this hosted server specification. |
+| NG-2  | Implementing Google Admin SDK features that require domain-wide delegation. Workspace admin tooling is out of scope for v1; an optional `service_account_dwd` enterprise mode MAY be added later. |
 | NG-3  | Providing a general-purpose code sandbox. Dynamic Workers execute only Google Workspace operations, not arbitrary internet-facing code. |
-| NG-4  | Supporting MCP transports other than Streamable HTTP (stdio, WebSocket-only). |
-| NG-5  | Building a user-facing web dashboard. All interaction is through MCP clients. |
-| NG-6  | Running the Rust MCP SDK (RMCP) on Cloudflare Workers. The TypeScript SDK has first-class Workers support; see §4.3 for rationale. |
+| NG-4  | Supporting MCP transports other than Streamable HTTP (stdio, WebSocket-only). Per G-11 / §7.2 the only end-user transport is remote Streamable HTTP with OAuth-at-transport. |
+| NG-5  | Running the Rust MCP SDK (RMCP) on Cloudflare Workers. The TypeScript SDK has first-class Workers support; see §4.3 for rationale. |
+| NG-6  | Requiring end users to install a local CLI, run `gcloud`, open the Google Cloud Console, or paste bearer tokens into their MCP host. All such flows are operator- or developer-only and are explicitly severed from production user onboarding. |
 
 ### 1.4 Audience
 
@@ -120,7 +123,7 @@ Terms are defined here and used consistently across all specification documents.
 | **SSE**                     | Server-Sent Events — the streaming mechanism used by Streamable HTTP for server-initiated messages.                                                            |
 | **Curated Tool**            | A Tier 1 tool with hand-written description and optimized schema, always visible in `tools/list`.                                                              |
 | **Dynamic Tool**            | A Tier 2 tool generated from a Discovery Document method, returned by the `google_workspace_discover` meta-tool.                                               |
-| **Composite Tool**          | A Tier 3 tool implementing multi-step orchestration (e.g., Markdown → Docs JSON), equivalent to `gws` CLI `+verb` helpers.                                    |
+| **Composite Tool**          | A Tier 3 tool implementing multi-step orchestration (e.g., Markdown → Docs JSON) that spans multiple API calls.                                              |
 | **Meta-Tool**               | The `google_workspace_discover` tool — searches the Discovery catalog and returns tool definitions for methods not in the curated set.                          |
 | **Code Mode**               | Phase 2 execution mode: an LLM writes a JavaScript script that runs in a Dynamic Worker with capability stubs, replacing many sequential tool calls.           |
 | **Automation**              | Phase 3 feature: a user-saved script + schedule stored in a DO Facet, executed periodically via Dynamic Workers.                                               |
@@ -299,9 +302,10 @@ The MCP server is implemented in TypeScript using the official
 | Developer velocity        | Fast iteration, no compile step                 | Slower, stronger type guarantees                 |
 | JSON Schema validation    | `@cfworker/json-schema` (no `eval`)             | `schemars` (not applicable on Workers)           |
 
-The Rust CLI (`gws`) remains the reference implementation for validation logic,
-URL construction, and Discovery Document parsing. TypeScript equivalents MUST
-preserve the same semantic behavior.
+This specification, together with its compatibility fixture suite, is the
+normative reference for validation logic, URL construction, and Discovery
+Document parsing. All implementations — TypeScript, Rust, or otherwise — MUST
+produce identical results for the published golden I/O vectors.
 
 ### 4.4 Authentication: WorkOS AuthKit
 
@@ -404,45 +408,47 @@ An implementation achieving Full Conformance MUST additionally:
 
 ---
 
-## 7. Relationship to the `gws` CLI
+## 7. Product Surfaces & Compatibility Guarantees
 
-The MCP server and the `gws` CLI share a common foundation:
+### 7.1 Hosted surfaces
 
-```
-┌──────────────────────────────────────────────────────┐
-│            Shared Concepts                            │
-│                                                       │
-│  • Google Discovery Document parsing                  │
-│  • Service registry (name → API name/version)         │
-│  • URL template rendering + path encoding             │
-│  • Parameter validation against Discovery schemas     │
-│  • OAuth 2.0 token acquisition and refresh            │
-│  • Input validation (path traversal, injection)       │
-│  • AES-256-GCM credential encryption                  │
-└──────────────────────────────────────────────────────┘
-        │                           │
-        ▼                           ▼
-  ┌──────────────┐         ┌────────────────┐
-  │  gws CLI     │         │  MCP Server    │
-  │  (Rust)      │         │  (TypeScript)  │
-  │              │         │                │
-  │  Local       │         │  Remote        │
-  │  Single-user │         │  Multi-tenant  │
-  │  clap cmds   │         │  MCP tools     │
-  │  OS keyring  │         │  HKDF + KV     │
-  │  File cache  │         │  DO + KV cache │
-  └──────────────┘         └────────────────┘
-```
+The production deployment exposes three public surfaces:
 
-The CLI's Rust implementations serve as **reference algorithms**. The TypeScript
-MCP server MUST produce identical results for:
+| Surface | URL pattern (canonical example) | Audience | Role |
+|---|---|---|---|
+| Marketing + onboarding site | `https://gws-mcp.example.com/` | Prospective users | Sign-up, Google account linking, host setup instructions |
+| Admin console | `https://gws-mcp.example.com/app/` | Authenticated users, org admins | Connections, scopes, audit log, policy, recovery |
+| MCP transport | `https://mcp.gws-mcp.example.com/mcp` | MCP hosts (Claude, Cursor, ChatGPT) | Remote Streamable HTTP + OAuth-at-transport |
+
+### 7.2 End-user transport
+
+The only supported production transport for MCP hosts is **remote Streamable
+HTTP** with OAuth 2.1 bearer tokens attached by the host. End users MUST NOT
+be required to install a local CLI, run a stdio proxy, or paste bearer tokens
+into their host configuration (see NG-6).
+
+### 7.3 Onboarding targets
+
+| Persona | Time from landing page to first successful tool call |
+|---|---|
+| Individual user | ≤ 4 minutes |
+| Small-team admin (per teammate, after workspace setup) | ≤ 4 minutes |
+| Enterprise admin (governance review + pilot user) | ≤ 45 minutes |
+
+### 7.4 Compatibility fixture suite
+
+Algorithmic parity across implementations is guaranteed by a shared fixture
+set, **not** by any local tool. The spec tree is normative for:
+
 - URL construction from Discovery path templates (see `05-execution §2`).
 - Percent-encoding of path segments (see `05-execution §2.3`).
 - Resource name validation (see `08-security §5`).
 - Discovery Document parsing and method enumeration (see `04-discovery-tools §2`).
+- OAuth flow state machine (see `03-multi-account §5`).
+- Credential encryption envelope (see `03-multi-account §7`).
 
-A future hybrid is possible: `gws mcp serve --stdio` using the Rust SDK for
-local MCP access, exposing the same logical tools via a different transport.
+Any implementation — TypeScript, Rust, or otherwise — MUST pass the golden
+I/O fixtures published alongside this spec.
 
 ---
 

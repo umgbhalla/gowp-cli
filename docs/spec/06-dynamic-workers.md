@@ -7,6 +7,13 @@
 | Authors | GWS MCP Spec Team |
 | Depends | [spec/01-architecture.md], [spec/02-auth.md], [spec/03-multi-account.md], [spec/07-infrastructure.md] |
 
+> **Plan requirement.** All features specified in this document (Worker
+> Loaders / Dynamic Workers, Durable Object Facets, Cron Triggers used for
+> automation scheduling, and Tail Workers for dynamic-code observability)
+> require the **Cloudflare Workers Paid plan**. Deployments on the Free
+> plan MUST disable Phase 2 and Phase 3 features by omitting the `LOADER`
+> binding and the `*/5 * * * *` cron trigger.
+
 ---
 
 ## 1. Problem Statement
@@ -858,6 +865,9 @@ CREATE TABLE automations (
   bindings      TEXT NOT NULL DEFAULT '[]', -- JSON array of binding names
   account_email TEXT NOT NULL,             -- Google account to scope to
   schedule      TEXT,                      -- Cron expression (null = manual only)
+  next_run_at   TEXT,                      -- ISO 8601; concrete next-run
+                                           -- timestamp computed from `schedule`
+                                           -- in application code
   version       INTEGER NOT NULL DEFAULT 1,
   status        TEXT NOT NULL DEFAULT 'active',
     -- active | paused | error | needs_reauth
@@ -871,9 +881,15 @@ CREATE TABLE automations (
 );
 
 CREATE INDEX idx_automations_user ON automations(user_id);
-CREATE INDEX idx_automations_schedule ON automations(schedule)
-  WHERE schedule IS NOT NULL AND status = 'active';
+CREATE INDEX idx_automations_next_run ON automations(next_run_at)
+  WHERE next_run_at IS NOT NULL AND status = 'active';
 ```
+
+**Scheduling model.** D1 does not provide cron-expression helpers. The server
+MUST compute `next_run_at` in application code (using a cron-parser library)
+at two points: when an automation is created or its `schedule` changes, and
+at the end of each run. The cron-trigger handler queries on this concrete
+timestamp — it MUST NOT rely on SQL cron helpers.
 
 ### 10.2 Cron-Triggered Execution
 
@@ -886,11 +902,10 @@ export default {
     const due = await env.DB.prepare(`
       SELECT id, user_id, code, language, bindings, account_email, version
       FROM automations
-      WHERE schedule IS NOT NULL
+      WHERE next_run_at IS NOT NULL
         AND status = 'active'
-        AND (last_run_at IS NULL OR
-             datetime(last_run_at, schedule_interval(schedule)) <= datetime('now'))
-      ORDER BY last_run_at ASC NULLS FIRST
+        AND next_run_at <= datetime('now')
+      ORDER BY next_run_at ASC
       LIMIT 50
     `).all();
 

@@ -445,34 +445,42 @@ Access-Control-Expose-Headers: mcp-session-id, mcp-protocol-version
 
 ---
 
-## 6. Interaction with the `gws` CLI
+## 6. Compatibility Sources
 
-The MCP server and the `gws` CLI are independent deployments that share
-conceptual foundations. They do NOT share runtime code or state.
+This architecture is defined by protocol and behavior contracts, not by any
+local tool. Algorithmic parity across implementations is enforced by a shared
+compatibility fixture set.
 
-### 6.1 Shared Patterns (Ported, Not Linked)
+### 6.1 Normative algorithms (versioned fixtures)
 
-| Pattern                        | CLI Source                          | MCP Equivalent                      |
-|--------------------------------|-------------------------------------|-------------------------------------|
-| Discovery Document parsing     | `crates/google-workspace/src/discovery.rs` | TypeScript parser in DiscoveryCache DO |
-| Service registry               | `crates/google-workspace/src/services.rs`  | TypeScript service map              |
-| URL path template rendering    | `crates/google-workspace-cli/src/executor.rs` | TypeScript URL builder         |
-| Path segment encoding          | `crates/google-workspace/src/validate.rs`  | TypeScript `encodePathSegment()`    |
-| Resource name validation       | `crates/google-workspace/src/validate.rs`  | TypeScript `validateResourceName()` |
-| Schema-based body validation   | `crates/google-workspace-cli/src/executor.rs` | TypeScript JSON Schema validator |
-| AES-256-GCM encryption        | `crates/google-workspace-cli/src/credential_store.rs` | Web Crypto API equivalent |
-| OAuth token refresh            | `crates/google-workspace-cli/src/auth.rs`  | TypeScript token manager in DO      |
+| Pattern                      | Normative reference                          | Fixture name                            |
+|------------------------------|----------------------------------------------|-----------------------------------------|
+| Discovery Document parsing   | `04-discovery-tools §2`                      | `discovery-parse-v1.json`               |
+| Service registry             | `04-discovery-tools §3`                      | `service-registry-v1.json`              |
+| URL path template rendering  | `05-execution §2`                            | `url-render-v1.json`                    |
+| Path segment encoding        | `05-execution §2.3`, `08-security §5`        | `path-encoding-v1.json`                 |
+| Resource name validation     | `08-security §5`                             | `resource-name-v1.json`                 |
+| Schema-based body validation | `05-execution §3`                            | `body-validate-v1.json`                 |
+| AES-256-GCM credential envelope | `03-multi-account §7`                    | `credential-encryption-v1.json`         |
+| OAuth token refresh state machine | `03-multi-account §5`                  | `oauth-flow-v1.json`                    |
 
-### 6.2 Divergences
+Any implementation — TypeScript, Rust, or otherwise — MUST produce identical
+results for the published golden I/O vectors.
 
-| Aspect                 | CLI                              | MCP Server                        |
-|------------------------|----------------------------------|-----------------------------------|
-| Auth method            | Browser redirect to `localhost`  | Browser redirect to server URL    |
-| Credential storage     | OS keyring + encrypted file      | DO SQLite + HKDF-derived keys     |
-| Discovery cache        | Local filesystem (24h TTL)       | KV + DO (24h TTL)                 |
-| Multi-account          | Not supported (single credential)| First-class multi-account          |
-| Output format          | JSON/text to stdout              | MCP `CallToolResult` content blocks|
-| Pagination             | `--page-all` flag                | `maxResults` param + cursor tool  |
+### 6.2 Deployment shape
+
+| Aspect                 | This spec (hosted MCP server)                  |
+|------------------------|------------------------------------------------|
+| Auth method            | OAuth 2.1 at MCP transport (browser redirect to hosted server; no `localhost`) |
+| Credential storage     | DO SQLite source of truth + HKDF-derived per-tenant keys (see `03-multi-account §7`) |
+| Discovery cache        | DiscoveryCache DO + KV fast path (24h TTL)     |
+| Multi-account          | First-class multi-account per tenant           |
+| Output format          | MCP `CallToolResult` content blocks            |
+| Pagination             | `maxResults` param + cursor tool               |
+
+Local developer tools that link against the same fixture suite are supported
+but strictly out of scope for this specification (see `00-overview.md` NG-1 /
+NG-6).
 
 ---
 

@@ -462,7 +462,8 @@ All validation assumes untrusted input.
 ### 5.2 URL Path Segment Encoding
 
 User-supplied values embedded in URL path segments MUST be percent-encoded
-using the same logic as the `gws` CLI's `encode_path_segment()`:
+using the canonical path-segment encoding algorithm defined in this spec
+(compatibility fixture: `path-encoding-v1.json`):
 
 ```
 function encodePathSegment(value: string): string
@@ -550,7 +551,8 @@ if env.SANITIZE_TEMPLATE is set:
     addWarningToResult(result, response.findings)
 ```
 
-This mirrors the `gws` CLI's `--sanitize` flag behavior.
+Sanitization behavior is driven by server policy controls (`SANITIZE_TEMPLATE`,
+`SANITIZE_MODE`), not by any local tool.
 
 ### 5.6 Query Parameter Handling
 
@@ -599,13 +601,23 @@ class HttpGateway extends WorkerEntrypoint<Env, GatewayProps>:
   async fetch(request):
     url = new URL(request.url)
 
-    // 1. Allow only Google API domains
+    // 1. Allow only an explicit list of Google API hosts. Wildcards
+    //    (e.g. `*.googleapis.com`) MUST NOT be used: some subdomains serve
+    //    user-supplied content and must not be reachable from dynamic code.
+    //    This list MUST match the normative set maintained in
+    //    `06-dynamic-workers §7.2` / `§7.4`.
     ALLOWED_HOSTS = [
       "www.googleapis.com",
-      "googleapis.com",
-      "sheets.googleapis.com",
       "oauth2.googleapis.com",
-      "*.googleapis.com",
+      "sheets.googleapis.com",
+      "drive.googleapis.com",
+      "gmail.googleapis.com",
+      "calendar-json.googleapis.com",
+      "docs.googleapis.com",
+      "slides.googleapis.com",
+      "chat.googleapis.com",
+      "people.googleapis.com",
+      "tasks.googleapis.com",
     ]
     if url.hostname not in ALLOWED_HOSTS:
       log.warn("Blocked outbound to " + url.hostname, {
@@ -811,18 +823,23 @@ Retention periods SHOULD be configurable per tenant plan.
 
 ---
 
-## 9. Security for the `gws` CLI Interaction
+## 9. OAuth Client Reuse Risk
 
-The MCP server and `gws` CLI do not share credentials or state. However,
-the same Google OAuth application (client ID/secret) MAY be used by both.
+If multiple deployments, environments, or applications share the same Google
+OAuth client (client ID / secret), a refresh-token revocation in one consumer
+revokes access for **every** consumer tied to the same client + user pair.
 
-**Implications:**
+**Requirements:**
 
-- Revoking a Google account's access via the MCP server (`google/disconnect-account`)
-  revokes the refresh token at Google's end, which also invalidates any token
-  the CLI holds for the same application + user.
-- Users SHOULD be warned when revoking access that it affects all clients using
-  the same OAuth application.
+- Production deployments SHOULD use dedicated Google OAuth clients per
+  environment (prod / staging / preview) and per product surface.
+- The default hosted `gws-mcp` service operates `auth_mode=shared_client`; its
+  single client MUST NOT be reused by unrelated deployments.
+- Operators running `auth_mode=byo_client` MUST provision their own Google
+  OAuth client.
+- When the server calls `google/disconnect-account`, it MUST warn the user
+  that revocation at Google's end invalidates every token held by other
+  applications using the same OAuth client for the same user.
 
 ---
 

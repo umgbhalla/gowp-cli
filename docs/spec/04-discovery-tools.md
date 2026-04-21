@@ -220,7 +220,7 @@ Examples: `gmail_send`, `drive_upload`, `sheets_read_range`. These names are man
 
 ## 5. Service Registry
 
-The Service Registry maps friendly aliases to Google Discovery API identifiers. It is the single source of truth for which APIs the MCP server exposes. This table is ported from the existing `services.rs` in the gws CLI.
+The Service Registry maps friendly aliases to Google Discovery API identifiers. It is the single source of truth for which APIs the MCP server exposes. This table is defined normatively in this specification and versioned here (compatibility fixture: `service-registry-v1.json`).
 
 ### 5.1 Registry Table
 
@@ -244,7 +244,7 @@ The Service Registry maps friendly aliases to Google Discovery API identifiers. 
 | `modelarmor` | `modelarmor` | `v1` | Filter user-generated content for safety |
 | `script` | `script` | `v1` | Manage Google Apps Script projects |
 
-**Note**: The `workflow` service from the CLI is omitted — it is a CLI-specific orchestration feature, not a Google API. The `admin-reports` alternate alias is collapsed to `reports` as the primary alias.
+**Note**: `workflow` is intentionally omitted — it is not a Google Discovery API service. The `admin-reports` alternate alias is collapsed to `reports` as the primary alias.
 
 ### 5.2 Registry Data Structure
 
@@ -667,7 +667,7 @@ Introspects the Discovery Document to list services, resources, methods, and the
 
 ### 7.3 Tier 3 — Composite Tools
 
-Composite tools map to the existing `+verb` helper pattern from the gws CLI. They orchestrate multi-step workflows that cross API boundaries or require format translation beyond what a single Discovery method provides.
+Composite tools implement the composite orchestration pattern for multi-step workflows that cross API boundaries or require format translation beyond what a single Discovery method provides.
 
 **Selection criteria for Tier 3** (from `helpers/README.md`):
 - Multi-step orchestration (e.g., create document + set permissions).
