@@ -39,8 +39,14 @@ gws drive <resource> <method> [flags]
 
 ### approvals
 
+  - `approve` — Approves an Approval. This is used to update the ReviewerResponse of the requesting user with a Response of `APPROVED`. If this is the last required reviewer response, this will also complete the Approval and set the Status to `APPROVED`.
+  - `cancel` — Cancels an Approval. This is used to update the Approval Status to `CANCELLED`. This can only be done by the Approval initiator while the Approval Status is still `IN_PROGRESS`.
+  - `comment` — Comments on an Approval. This sends a notification to the initiator and reviewers with a message that is also added to the Approval activity log.
+  - `decline` — Declines an Approval. This is used to update the ReviewerResponse of the requesting user with a Response of `DECLINED`. This will also complete the Approval and set the Approval Status to `DECLINED`.
   - `get` — Gets an Approval by ID.
   - `list` — Lists the Approvals on a file.
+  - `reassign` — Reassigns the reviewers on an Approval. This allows the initiator to add or replace reviewers in the ReviewerResponse of the Approval. Removing a reviewer is not allowed. Reviewers can only be reassigned while the Approval Status is `IN_PROGRESS` and the Response for the reviewer being reassigned is `NO_RESPONSE`.
+  - `start` — Starts an Approval on a file.
 
 ### apps
 
@@ -80,6 +86,7 @@ gws drive <resource> <method> [flags]
   - `create` — Creates a file. For more information, see [Create and manage files](https://developers.google.com/workspace/drive/api/guides/create-file). This method supports an */upload* URI and accepts uploaded media with the following characteristics: - *Maximum file size:* 5,120 GB - *Accepted Media MIME types:* `*/*` (Specify a valid MIME type, rather than the literal `*/*` value. The literal `*/*` is only used to indicate that any valid MIME type can be uploaded.
   - `download` — Downloads the content of a file. For more information, see [Download and export files](https://developers.google.com/workspace/drive/api/guides/manage-downloads). Operations are valid for 24 hours from the time of creation.
   - `export` — Exports a Google Workspace document to the requested MIME type and returns exported byte content. For more information, see [Download and export files](https://developers.google.com/workspace/drive/api/guides/manage-downloads). Note that the exported content is limited to 10 MB.
+  - `generateCseToken` — Generates a CSE token which can be used to create or update CSE files.
   - `generateIds` — Generates a set of file IDs which can be provided in create or copy requests. For more information, see [Create and manage files](https://developers.google.com/workspace/drive/api/guides/create-file).
   - `get` — Gets a file's metadata or content by ID. For more information, see [Search for files and folders](https://developers.google.com/workspace/drive/api/guides/search-files). If you provide the URL parameter `alt=media`, then the response includes the file contents in the response body. Downloading content with `alt=media` only works if the file is stored in Drive.
   - `list` — Lists the user's files. For more information, see [Search for files and folders](https://developers.google.com/workspace/drive/api/guides/search-files). This method accepts the `q` parameter, which is a search query combining one or more search terms. This method returns *all* files by default, including trashed files. If you don't want trashed files to appear in the list, use the `trashed=false` query parameter to remove trashed files from the results.
